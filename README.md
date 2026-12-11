@@ -80,6 +80,26 @@ flowchart LR
 4. **Features:** para cada braço, medimos o quanto o punho está à frente do ombro (na direção do oponente), normalizado pelo tamanho do tronco, além do ângulo do cotovelo e do alcance.
 5. **Contagem:** uma média móvel suaviza o sinal; uma "linha de guarda" adaptativa acompanha a posição de descanso. Um golpe é registrado quando o punho passa do limiar com velocidade mínima e braço estendido. O braço só rearma depois de recolher visivelmente, o que evita contar uma extensão duas vezes.
 
+## Versão web (GitHub Pages)
+
+A pasta [`docs/`](docs/) é uma versão **100% no navegador**, pronta para o GitHub Pages. Não precisa de servidor nem de Python.
+
+| | Versão web (`docs/`) | Versão Python (`app.py`) |
+| :-- | :-- | :-- |
+| Hospedagem | GitHub Pages (estático, grátis) | Sua máquina ou Streamlit Cloud |
+| Modelo de pose | EfficientDet-Lite0 (pessoas) + MediaPipe Pose (por recorte) | YOLO11 Pose + ByteTrack |
+| Onde o vídeo é processado | No navegador de quem usa (o vídeo **não sai do computador**) | No servidor onde o app roda |
+| Detector de golpes | Mesmo algoritmo, portado para JS e testado por paridade | Original |
+| Replay | Marcações desenhadas sobre o vídeo + gravação WebM | MP4 anotado |
+
+**Publicar:** Settings → Pages → *Build and deployment* → *Deploy from a branch* → escolha a branch e a pasta **`/docs`** → Save. Em 1 a 2 minutos o site fica em `https://<usuario>.github.io/claude-boxing-tracker/`.
+
+**Testar localmente:** `python -m http.server 8000 --directory docs` e abra `http://localhost:8000` (abrir o `index.html` direto do disco não funciona, porque módulos JS exigem HTTP).
+
+Como funciona a detecção no navegador: o detector multi-pessoa nativo do MediaPipe perde corpos com frequência (nos testes achou 1 de 4 pessoas). Por isso a versão web usa duas etapas: um detector de pessoas encontra cada corpo, e a pose é estimada num recorte quadrado de cada um. Biblioteca (`docs/vendor/mediapipe`, Apache-2.0) e modelos (`docs/models`) são servidos pelo próprio site, sem CDN externa.
+
+Desempenho: depende da placa de vídeo do usuário. Sem GPU fica lento (no ambiente de testes, sem GPU, ~1,3 s por quadro); com GPU, bem mais rápido. Para clipes longos, use 15 quadros/s.
+
 ## Estrutura do projeto
 
 ```text
@@ -92,9 +112,10 @@ boxing_tracker/
   jobs.py                    validação de upload, pasta por execução, subprocesso com timeout
   media.py                   conversão H.264 para o navegador
   synthetic.py               gerador de lutas sintéticas (demo e testes)
-scripts/make_demo.py         regenera outputs/demo
+scripts/make_demo.py         regenera outputs/demo (e docs/demo)
+docs/                        versão web estática para GitHub Pages
 outputs/demo/                demo sintética com gabarito (ground_truth.csv)
-tests/                       22 testes (detector, analytics, jobs, pipeline com YOLO falso)
+tests/                       23 testes (detector, analytics, jobs, pipeline com YOLO falso, paridade Python x JS)
 ```
 
 ## Laboratório de acurácia: como medir de verdade
@@ -114,7 +135,7 @@ A demo sintética já traz o gabarito para você ver o fluxo funcionando. Ela te
 python -m unittest discover -s tests -v
 ```
 
-Cobrem geometria, contagem em lutas sintéticas, perda temporária de keypoint, braço dobrado, recuperação de ID, troca de lado, pareamento do gabarito, validação de upload (inclusive nome de arquivo malicioso) e o pipeline de ponta a ponta com um YOLO falso. Testes verdes **não** provam acurácia em vídeo real.
+Cobrem geometria, contagem em lutas sintéticas, perda temporária de keypoint, braço dobrado, recuperação de ID, troca de lado, pareamento do gabarito, validação de upload (inclusive nome de arquivo malicioso), o pipeline de ponta a ponta com um YOLO falso e a **paridade** entre o detector Python e o JavaScript (mesmos golpes, mesmos diagnósticos, com ruído e perda de keypoints). Testes verdes **não** provam acurácia em vídeo real.
 
 ## Deploy (Streamlit Community Cloud)
 

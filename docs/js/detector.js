@@ -1,0 +1,234 @@
+// Porta fiel de boxing_tracker/detector.py para o navegador.
+// Mantenha os dois arquivos em sincronia: tests/test_web_parity.py compara as saídas.
+
+export const ARMS = { left: [5, 7, 9], right: [6, 8, 10] };
+export const SKELETON_EDGES = [
+  [5, 6], [5, 7], [7, 9], [6, 8], [8, 10], [5, 11], [6, 12],
+  [11, 12], [11, 13], [13, 15], [12, 14], [14, 16],
+];
+
+export const DEFAULT_CONFIG = Object.freeze({
+  minExtension: 0.34,
+  minVelocity: 0.027,
+  rearmExtension: 0.17,
+  minElbowAngle: 82.0,
+  minReach: 0.72,
+  smoothing: 0.66,
+  cooldownSeconds: 0.18,
+  lostResetSeconds: 0.35,
+  minKeypointConf: 0.20,
+  maxWristDrop: 1.15,
+});
+
+const hypot = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+
+export function elbowAngle(s, e, w) {
+  const u = [s[0] - e[0], s[1] - e[1]];
+  const v = [w[0] - e[0], w[1] - e[1]];
+  const norm = Math.hypot(...u) * Math.hypot(...v);
+  if (norm < 1e-9) return 0;
+  const cos = Math.min(1, Math.max(-1, (u[0] * v[0] + u[1] * v[1]) / norm));
+  return (Math.acos(cos) * 180) / Math.PI;
+}
+
+export function bodyScale(xy, bbox) {
+  const ms = [(xy[5][0] + xy[6][0]) / 2, (xy[5][1] + xy[6][1]) / 2];
+  const mh = [(xy[11][0] + xy[12][0]) / 2, (xy[11][1] + xy[12][1]) / 2];
+  return Math.max(hypot(ms, mh), 0.2 * (bbox[3] - bbox[1]), 1);
+}
+
+export class ArmStroke {
+  constructor(config = DEFAULT_CONFIG) {
+    this.config = config;
+    this.level = null;
+    this.baseline = null;
+    this.armed = true;
+    this.frames = 0;
+    this.framesLost = 0;
+    this.lastFire = -10000;
+    this.velocity = 0;
+    this.extension = 0;
+    this.count = 0;
+  }
+
+  reset() {
+    this.level = null;
+    this.baseline = null;
+    this.armed = true;
+  }
+
+  step(forward, angle, reach, fps) {
+    const c = this.config;
+    this.frames += 1;
+    if (forward === null || !Number.isFinite(forward)) {
+      this.framesLost += 1;
+      if (this.framesLost > Math.max(5, Math.trunc(fps * c.lostResetSeconds))) this.reset();
+      return false;
+    }
+    this.framesLost = 0;
+    if (this.level === null) {
+      this.level = this.baseline = forward;
+      this.velocity = this.extension = 0;
+      return false;
+    }
+    const previous = this.level;
+    this.level = c.smoothing * forward + (1 - c.smoothing) * previous;
+    this.velocity = this.level - previous;
+    if (this.armed) {
+      if (this.level <= this.baseline) this.baseline = 0.65 * this.baseline + 0.35 * this.level;
+      else if (this.level < this.baseline + 0.13) this.baseline = 0.98 * this.baseline + 0.02 * this.level;
+    }
+    this.extension = Math.max(0, this.level - this.baseline);
+    const cooled = this.frames - this.lastFire >= Math.max(4, Math.trunc(fps * c.cooldownSeconds));
+    const armOpen = angle >= c.minElbowAngle && reach >= c.minReach;
+    const fired = this.armed && cooled && armOpen
+      && this.extension >= c.minExtension && this.velocity >= c.minVelocity;
+    if (fired) {
+      this.armed = false;
+      this.lastFire = this.frames;
+      this.count += 1;
+    } else if (!this.armed && this.extension <= c.rearmExtension) {
+      this.armed = true;
+      this.baseline = this.level;
+    }
+    return fired;
+  }
+}
+
+export class FighterPunchCounter {
+  constructor(facing = 1, config = DEFAULT_CONFIG) {
+    this.facing = facing;
+    this.config = config;
+    this.arms = { left: new ArmStroke(config), right: new ArmStroke(config) };
+  }
+
+  get counts() {
+    return { left: this.arms.left.count, right: this.arms.right.count };
+  }
+
+  armFeatures(xy, conf, scale, side) {
+    const [si, ei, wi] = ARMS[side];
+    const c = this.config;
+    for (const k of [si, ei, wi]) {
+      const p = xy[k];
+      if (!(conf[k] >= c.minKeypointConf) || !Number.isFinite(p[0]) || !Number.isFinite(p[1])
+        || (p[0] === 0 && p[1] === 0)) return null;
+    }
+    const s = xy[si], e = xy[ei], w = xy[wi];
+    if ((w[1] - s[1]) / scale > c.maxWristDrop) return null;
+    return {
+      forward: ((w[0] - s[0]) * this.facing) / scale,
+      angle: elbowAngle(s, e, w),
+      reach: hypot(w, s) / scale,
+      confidence: conf[wi],
+    };
+  }
+
+  update(xy, conf, bbox, fps) {
+    const scale = bodyScale(xy, bbox);
+    const punches = [];
+    const diagnostics = {};
+    for (const side of ["left", "right"]) {
+      const f = this.armFeatures(xy, conf, scale, side);
+      const arm = this.arms[side];
+      const fired = f ? arm.step(f.forward, f.angle, f.reach, fps) : arm.step(null, 0, 0, fps);
+      if (fired) punches.push(side);
+      diagnostics[side] = {
+        forward: f ? f.forward : null,
+        travel: arm.extension,
+        speed: arm.velocity,
+        angle: f ? f.angle : 0,
+        confidence: f ? f.confidence : 0,
+        counted: fired ? 1 : 0,
+      };
+    }
+    return { punches, diagnostics };
+  }
+}
+
+/** Dois maiores corpos, ordenados da esquerda para a direita. Retorna índices. */
+export function pickTwoFighters(bboxes) {
+  if (bboxes.length < 2) return [];
+  const area = (b) => Math.max(0, b[2] - b[0]) * Math.max(0, b[3] - b[1]);
+  return bboxes
+    .map((b, i) => ({ b, i }))
+    .sort((a, z) => area(z.b) - area(a.b))
+    .slice(0, 2)
+    .sort((a, z) => (a.b[0] + a.b[2]) - (z.b[0] + z.b[2]))
+    .map((d) => d.i);
+}
+
+/**
+ * Associa as poses de cada quadro aos Lutadores 1 e 2, sem IDs de rastreador:
+ * usa a distância ao último centro conhecido de cada lutador (MediaPipe não rastreia IDs).
+ */
+export class FighterTracker {
+  constructor(config = DEFAULT_CONFIG) {
+    this.config = config;
+    this.fighters = {}; // n -> {counter, center, height}
+  }
+
+  get ready() {
+    return Boolean(this.fighters[1]);
+  }
+
+  static center(b) {
+    return [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2];
+  }
+
+  assign(poses) {
+    // Retorna {1: pose|undefined, 2: pose|undefined}
+    if (!this.ready) {
+      const idx = pickTwoFighters(poses.map((p) => p.bbox));
+      if (!idx.length) return {};
+      idx.forEach((i, k) => {
+        const n = k + 1;
+        this.fighters[n] = {
+          counter: new FighterPunchCounter(n === 1 ? 1 : -1, this.config),
+          center: FighterTracker.center(poses[i].bbox),
+          height: poses[i].bbox[3] - poses[i].bbox[1],
+        };
+      });
+      return { 1: poses[idx[0]], 2: poses[idx[1]] };
+    }
+    const f1 = this.fighters[1], f2 = this.fighters[2];
+    const gate = (f) => Math.max(80, 1.2 * f.height);
+    const dist = (f, p) => hypot(f.center, FighterTracker.center(p.bbox));
+    let best = null;
+    const options = poses.slice(0, 6);
+    for (let i = -1; i < options.length; i++) {
+      for (let j = -1; j < options.length; j++) {
+        if (i >= 0 && i === j) continue;
+        const a = i >= 0 ? options[i] : null, b = j >= 0 ? options[j] : null;
+        if (a && dist(f1, a) > gate(f1)) continue;
+        if (b && dist(f2, b) > gate(f2)) continue;
+        // Prefere atribuir mais lutadores; entre empates, menor distância total.
+        const matched = (a ? 1 : 0) + (b ? 1 : 0);
+        const cost = (a ? dist(f1, a) : 0) + (b ? dist(f2, b) : 0);
+        if (!best || matched > best.matched || (matched === best.matched && cost < best.cost)) {
+          best = { a, b, matched, cost };
+        }
+      }
+    }
+    const result = {};
+    if (best?.a) result[1] = best.a;
+    if (best?.b) result[2] = best.b;
+    for (const n of [1, 2]) {
+      if (!result[n]) continue;
+      const f = this.fighters[n];
+      f.center = FighterTracker.center(result[n].bbox);
+      f.height = 0.8 * f.height + 0.2 * (result[n].bbox[3] - result[n].bbox[1]);
+    }
+    if (Math.abs(f1.center[0] - f2.center[0]) > 1) {
+      f1.counter.facing = f2.center[0] > f1.center[0] ? 1 : -1;
+      f2.counter.facing = -f1.counter.facing;
+    }
+    return result;
+  }
+
+  counts() {
+    const out = {};
+    for (const n of [1, 2]) out[n] = this.fighters[n] ? this.fighters[n].counter.counts : { left: 0, right: 0 };
+    return out;
+  }
+}

@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Boxing Tracker | Análise de luta no navegador</title>
+  <meta name="description" content="Rastreamento de pose de dois lutadores e contagem experimental de tentativas de golpe, 100% no navegador.">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🥊</text></svg>">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<main class="wrap">
+  <header class="hero">
+    <div class="tag">VISÃO COMPUTACIONAL · ANALYTICS DE BOXE</div>
+    <h1>BOXING <span>TRACKER</span></h1>
+    <p>Rastreamento de pose de dois lutadores, tentativas de golpe por mão, linha do tempo da luta e laboratório de acurácia. Tudo roda no seu navegador.</p>
+  </header>
+
+  <section class="sources">
+    <article class="panel">
+      <h2>Ver a demo</h2>
+      <p class="muted">Uma luta sintética de 14 s, já processada pelo mesmo detector, com gabarito para testar o laboratório de acurácia.</p>
+      <button id="btn-demo" class="btn primary">Abrir demo</button>
+    </article>
+    <article class="panel">
+      <h2>Analisar meu vídeo</h2>
+      <p class="muted">🔒 O vídeo é processado no seu computador e <strong>não é enviado</strong> para nenhum servidor.</p>
+      <label class="file">
+        <input id="file" type="file" accept="video/mp4,video/webm,video/quicktime,video/*">
+        <span id="file-name">Escolher vídeo (MP4, WebM ou MOV, até 3 min)</span>
+      </label>
+      <div class="opts">
+        <label>Modelo de pose
+          <select id="opt-model">
+            <option value="lite">Leve (mais rápido)</option>
+            <option value="full">Completo (mais preciso)</option>
+          </select>
+        </label>
+        <label>Quadros por segundo analisados
+          <select id="opt-fps">
+            <option value="15">15 (mais rápido)</option>
+            <option value="25" selected>25</option>
+            <option value="30">30</option>
+          </select>
+        </label>
+        <label>Avanço mínimo do punho: <b id="opt-ext-val">0.34</b>
+          <input id="opt-ext" type="range" min="0.20" max="0.60" step="0.02" value="0.34">
+        </label>
+      </div>
+      <div class="row">
+        <button id="btn-analyze" class="btn primary" disabled>Analisar luta</button>
+        <button id="btn-cancel" class="btn" hidden>Cancelar</button>
+      </div>
+      <div id="progress" class="progress" hidden><div></div><span></span></div>
+      <p class="muted small">Dica: 5 a 30 s, câmera estável, exatamente dois lutadores visíveis. Com placa de vídeo a análise é bem mais rápida; sem ela, prefira clipes curtos ou 15 quadros/s.</p>
+    </article>
+  </section>
+
+  <div id="status" class="status" role="status" hidden></div>
+
+  <section id="results" hidden>
+    <div class="kpis">
+      <div class="kpi"><div class="l">Tentativas estimadas</div><div class="v" id="k-total">0</div><div class="f">Não verificadas contra o vídeo</div></div>
+      <div class="kpi"><div class="l">Lutador 1</div><div class="v c1" id="k-1">0</div><div class="f">Canto azul · todas as mãos</div></div>
+      <div class="kpi"><div class="l">Lutador 2</div><div class="v c2" id="k-2">0</div><div class="f">Canto âmbar · todas as mãos</div></div>
+      <div class="kpi"><div class="l">Duração</div><div class="v" id="k-dur">0s</div><div class="f" id="k-src">Demo</div></div>
+    </div>
+
+    <nav class="tabs" role="tablist">
+      <button role="tab" data-tab="overview" aria-selected="true">Visão geral</button>
+      <button role="tab" data-tab="timeline">Linha do tempo</button>
+      <button role="tab" data-tab="lab">Laboratório de acurácia</button>
+      <button role="tab" data-tab="export">Exportar</button>
+    </nav>
+
+    <div class="tab" id="tab-overview">
+      <div class="grid-2">
+        <div>
+          <h3>Replay da luta</h3>
+          <div class="player">
+            <video id="player" playsinline muted preload="auto"></video>
+            <canvas id="overlay"></canvas>
+          </div>
+          <div class="controls">
+            <button id="btn-play" class="btn small" aria-label="Reproduzir">▶</button>
+            <input id="seek" type="range" min="0" max="1000" value="0" aria-label="Posição do vídeo">
+            <span id="clock" class="muted">0.0 / 0.0 s</span>
+            <select id="rate" aria-label="Velocidade"><option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>1×</option></select>
+          </div>
+          <div class="row" id="local-tools" hidden>
+            <label class="check"><input type="checkbox" id="opt-overlay" checked> Mostrar marcações</label>
+            <button id="btn-record" class="btn">Gravar replay anotado (WebM)</button>
+          </div>
+        </div>
+        <div>
+          <h3>Comparação dos cantos</h3>
+          <div class="card c1b"><div class="n c1">LUTADOR 1 · TENTATIVAS DETECTADAS</div><div class="t c1" id="c-1">00</div><div class="s" id="c-1s"></div></div>
+          <div class="card c2b"><div class="n c2">LUTADOR 2 · TENTATIVAS DETECTADAS</div><div class="t c2" id="c-2">00</div><div class="s" id="c-2s"></div></div>
+          <div class="warn">Detectado não é o mesmo que conectado ou validado. Movimentos de guarda e punhos sobrepostos podem gerar falsos positivos.</div>
+        </div>
+      </div>
+      <div class="grid-2 charts">
+        <div><h3>Atividade por segundo</h3><div class="legend"><i class="sw s1"></i>Lutador 1 <i class="sw s2"></i>Lutador 2</div><div id="ch-activity"></div></div>
+        <div><h3>Esquerda x direita</h3><div class="legend"><i class="sw sl"></i>Esquerda <i class="sw sr"></i>Direita</div><div id="ch-hands"></div></div>
+      </div>
+    </div>
+
+    <div class="tab" id="tab-timeline" hidden>
+      <h3>Sequência de detecções</h3>
+      <p class="muted">Cada marca é uma tentativa reportada pelo algoritmo. Clique para ver o momento no vídeo.</p>
+      <div class="legend"><i class="sw s1"></i>Lutador 1 <i class="sw s2"></i>Lutador 2 <span class="muted">· ● esquerda · ◆ direita</span></div>
+      <div id="ch-lanes"></div>
+      <div class="row">
+        <label>Filtrar <select id="tl-filter"><option value="0">Ambos</option><option value="1">Lutador 1</option><option value="2">Lutador 2</option></select></label>
+      </div>
+      <div class="table-wrap"><table id="tl-table"><thead><tr><th>Evento</th><th>Tempo (s)</th><th>Lutador</th><th>Mão</th><th>Confiança do punho</th></tr></thead><tbody></tbody></table></div>
+      <p class="info" id="tl-low"></p>
+    </div>
+
+    <div class="tab" id="tab-lab" hidden>
+      <h3>Validação manual de acurácia</h3>
+      <div class="warn">Não dá para medir acurácia só com a saída do modelo. Rotule TODOS os golpes reais do clipe e compare os tempos com as detecções.</div>
+      <h4>1. Revise as detecções</h4>
+      <div class="table-wrap"><table id="rv-table"><thead><tr><th>Evento</th><th>Tempo (s)</th><th>Lutador</th><th>Mão</th><th>Veredito</th><th></th></tr></thead><tbody></tbody></table></div>
+      <div class="row"><span class="muted" id="rv-count"></span><button class="btn" id="btn-rv-export">Exportar revisão (CSV)</button></div>
+
+      <h4>2. Gabarito manual completo</h4>
+      <p class="muted">Uma linha por golpe visível, no formato <code>time_seconds,boxer,hand</code> (hand: left/right ou esquerda/direita). Inclua os golpes que o modelo perdeu.</p>
+      <div class="row">
+        <label class="btn file-btn">Enviar gabarito (CSV)<input id="gt-file" type="file" accept=".csv,text/csv" hidden></label>
+        <button class="btn" id="btn-gt-demo" hidden>Usar gabarito da demo</button>
+        <button class="btn" id="btn-gt-template">Baixar modelo</button>
+      </div>
+      <textarea id="gt-text" rows="8" spellcheck="false" placeholder="time_seconds,boxer,hand&#10;1.20,1,left&#10;1.85,2,right"></textarea>
+      <div class="opts">
+        <label>Tolerância de pareamento: <b id="tol-val">0.24</b> s
+          <input id="tol" type="range" min="0.08" max="0.60" step="0.04" value="0.24">
+        </label>
+        <label class="check"><input type="checkbox" id="gt-confirm"> Confirmo que rotulei TODOS os golpes do clipe</label>
+      </div>
+      <div id="lab-out"></div>
+    </div>
+
+    <div class="tab" id="tab-export" hidden>
+      <h3>Baixar resultados</h3>
+      <p class="muted">Mesmo formato do pipeline Python: dá para abrir no dashboard Streamlit colocando os arquivos numa pasta em <code>outputs/</code>.</p>
+      <div class="row">
+        <button class="btn" data-dl="events">events.csv</button>
+        <button class="btn" data-dl="debug">debug.csv</button>
+        <button class="btn" data-dl="summary">summary.csv</button>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    BOXING TRACKER · VISÃO COMPUTACIONAL EXPERIMENTAL · ESTIMATIVAS DE TENTATIVAS DE GOLPE<br>
+    Pose: <a href="https://ai.google.dev/edge/mediapipe/solutions/vision/pose_landmarker" rel="noopener">MediaPipe Pose Landmarker</a> (Apache-2.0) ·
+    Inspirado em <a href="https://github.com/srabon-d-costa/BoxingTracker-AI" rel="noopener">BoxingTracker-AI</a>
+  </footer>
+</main>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

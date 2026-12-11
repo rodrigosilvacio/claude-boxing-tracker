@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import csv
 from pathlib import Path
+import shutil
 import sys
 
 import cv2
@@ -82,6 +83,12 @@ def main() -> None:
     elif web != raw:
         raw.unlink()  # mantém só a versão H.264 no repositório
         web.rename(raw.with_name("annotated_web.mp4"))
+    # A versão web (GitHub Pages, pasta docs/) usa os mesmos arquivos.
+    web_demo = ROOT / "docs" / "demo"
+    web_demo.mkdir(parents=True, exist_ok=True)
+    for name in ("annotated_web.mp4", "events.csv", "debug.csv", "summary.csv", "ground_truth.csv"):
+        if (out / name).is_file():
+            shutil.copy2(out / name, web_demo / name)
     print(f"Demo gerada em {out}: {len(events)} detecções, {len(default_schedule())} golpes programados")
 
 
