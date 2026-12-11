@@ -17,6 +17,12 @@
   </header>
 
   <section class="sources">
+    <article class="panel highlight">
+      <h2>Treinar com a câmera</h2>
+      <p class="muted">Faça sombra na frente da câmera e veja seus socos de esquerda e direita contados ao vivo.</p>
+      <p class="muted small">🔒 As imagens não são gravadas nem enviadas.</p>
+      <button id="btn-camera" class="btn primary">Abrir modo câmera</button>
+    </article>
     <article class="panel">
       <h2>Ver a demo</h2>
       <p class="muted">Uma luta sintética de 14 s, já processada pelo mesmo detector, com gabarito para testar o laboratório de acurácia.</p>
@@ -54,6 +60,62 @@
       <div id="progress" class="progress" hidden><div></div><span></span></div>
       <p class="muted small">Dica: 5 a 30 s, câmera estável, exatamente dois lutadores visíveis. Com placa de vídeo a análise é bem mais rápida; sem ela, prefira clipes curtos ou 15 quadros/s.</p>
     </article>
+  </section>
+
+  <section id="camera" class="panel camera" hidden>
+    <div class="cam-head">
+      <h2>Treino com câmera</h2>
+      <div class="row">
+        <button id="cam-start" class="btn primary">Ligar câmera</button>
+        <button id="cam-stop" class="btn" hidden>Desligar</button>
+        <button id="cam-reset" class="btn">Zerar contagem</button>
+        <button id="cam-export" class="btn">Baixar sessão (CSV)</button>
+      </div>
+    </div>
+    <p id="cam-status" class="muted" role="status">Câmera desligada.</p>
+    <div class="cam-grid">
+      <div>
+        <div class="cam-view">
+          <video id="cam-video" playsinline muted></video>
+          <canvas id="cam-overlay"></canvas>
+          <div id="cam-last" class="cam-last" aria-live="polite"></div>
+          <div id="cam-hint" class="cam-hint" hidden></div>
+        </div>
+        <div class="opts">
+          <label>Posição
+            <select id="cam-mode">
+              <option value="front" selected>De frente para a câmera</option>
+              <option value="side">De lado (perfil)</option>
+            </select>
+          </label>
+          <label>Modelo de pose
+            <select id="cam-model">
+              <option value="lite" selected>Leve (mais fluido)</option>
+              <option value="full">Completo (mais preciso)</option>
+            </select>
+          </label>
+          <label>Sensibilidade (avanço mínimo): <b id="cam-sens-val">0.34</b>
+            <input id="cam-sens" type="range" min="0.20" max="0.60" step="0.02" value="0.34">
+          </label>
+          <label class="check"><input type="checkbox" id="cam-sound" checked> Som a cada soco</label>
+        </div>
+        <p class="muted small">Dicas: fique a 1,5 a 2,5 m, com tronco e as duas mãos visíveis e boa iluminação. "Esquerda" e "Direita" são as suas mãos (a imagem aparece espelhada, como num espelho). Se contar socos demais, aumente o avanço mínimo; se perder socos, diminua.</p>
+      </div>
+      <div>
+        <div class="cam-counters">
+          <div class="cam-card" id="cam-left-card"><div class="l">ESQUERDA</div><div class="v hl" id="cam-left">0</div></div>
+          <div class="cam-card" id="cam-right-card"><div class="l">DIREITA</div><div class="v hr" id="cam-right">0</div></div>
+          <div class="cam-card total"><div class="l">TOTAL</div><div class="v" id="cam-total">0</div></div>
+        </div>
+        <div class="cam-meta">
+          <div><span class="muted">Tempo</span><b id="cam-time">00:00</b></div>
+          <div><span class="muted">Socos/min (último minuto)</span><b id="cam-ppm">–</b></div>
+        </div>
+        <h3>Ritmo da sessão</h3>
+        <div class="legend"><i class="sw sl"></i>Esquerda <i class="sw sr"></i>Direita</div>
+        <div id="cam-chart"></div>
+      </div>
+    </div>
   </section>
 
   <div id="status" class="status" role="status" hidden></div>

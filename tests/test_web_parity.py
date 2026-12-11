@@ -49,3 +49,12 @@ class WebParityTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipUnless(shutil.which("node"), "Node.js não instalado")
+class WebCameraModeTests(unittest.TestCase):
+    def test_shadow_boxing_counter(self):
+        """Roda os testes JS do modo câmera (tests/web/shadow.test.mjs)."""
+        out = subprocess.run(["node", "--test", str(ROOT / "tests/web/shadow.test.mjs")],
+                             capture_output=True, text=True)
+        self.assertEqual(out.returncode, 0, out.stdout[-3000:] + out.stderr[-2000:])

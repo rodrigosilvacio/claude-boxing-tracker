@@ -232,3 +232,80 @@ export class FighterTracker {
     return out;
   }
 }
+
+// ---------------------------------------------------------------------------
+// Modo câmera (treino de sombra): uma pessoa, pontos 3D do MediaPipe (worldLandmarks, em metros,
+// origem no quadril, y para baixo, z menor = mais perto da câmera).
+// Reaproveita a mesma máquina de estados ArmStroke; só muda como o "avanço do punho" é medido.
+
+const BLAZE = { nose: 0, ls: 11, rs: 12, le: 13, re: 14, lw: 15, rw: 16, lh: 23, rh: 24 };
+const BLAZE_ARMS = { left: ["ls", "le", "lw"], right: ["rs", "re", "rw"] };
+
+const sub = (a, b) => [a.x - b.x, a.y - b.y, a.z - b.z];
+const len3 = (v) => Math.hypot(v[0], v[1], v[2]);
+const mid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, z: (a.z + b.z) / 2 });
+
+export function elbowAngle3d(s, e, w) {
+  const u = sub(s, e), v = sub(w, e);
+  const norm = len3(u) * len3(v);
+  if (norm < 1e-9) return 0;
+  const cos = Math.min(1, Math.max(-1, (u[0] * v[0] + u[1] * v[1] + u[2] * v[2]) / norm));
+  return (Math.acos(cos) * 180) / Math.PI;
+}
+
+/**
+ * Conta socos de uma pessoa em frente à câmera.
+ * mode "front": socos em direção à câmera (usa profundidade z).
+ * mode "side": pessoa de perfil; socos na horizontal, direção detectada pelo nariz.
+ */
+export class ShadowBoxCounter {
+  constructor({ mode = "front", config = DEFAULT_CONFIG } = {}) {
+    this.mode = mode;
+    this.config = config;
+    this.arms = { left: new ArmStroke(config), right: new ArmStroke(config) };
+    this.facing = 1;
+  }
+
+  get counts() {
+    return { left: this.arms.left.count, right: this.arms.right.count };
+  }
+
+  /** world: 33 worldLandmarks; vis: visibilidade (0..1) de cada ponto. */
+  features(world, vis, side) {
+    const c = this.config;
+    const P = (k) => world[BLAZE[k]];
+    const [sk, ek, wk] = BLAZE_ARMS[side];
+    if ([sk, ek, wk].some((k) => !((vis[BLAZE[k]] ?? 1) >= c.minKeypointConf))) return null;
+    const s = P(sk), e = P(ek), w = P(wk);
+    // Escala corporal: tronco 3D, com piso pela largura dos ombros (quadril pode estar fora do quadro).
+    const torso = len3(sub(mid(P("ls"), P("rs")), mid(P("lh"), P("rh"))));
+    const shoulders = len3(sub(P("ls"), P("rs")));
+    const scale = Math.max(torso, 1.2 * shoulders, 0.05);
+    if ((w.y - s.y) / scale > c.maxWristDrop) return null; // mão caída: não é soco
+    const forward = this.mode === "front" ? (s.z - w.z) / scale : ((w.x - s.x) * this.facing) / scale;
+    return { forward, angle: elbowAngle3d(s, e, w), reach: len3(sub(w, s)) / scale, confidence: vis[BLAZE[wk]] ?? 1 };
+  }
+
+  update(world, vis, fps) {
+    if (this.mode === "side") {
+      const m = mid(world[BLAZE.ls], world[BLAZE.rs]);
+      const dx = world[BLAZE.nose].x - m.x;
+      if (Math.abs(dx) > 0.02) this.facing = dx > 0 ? 1 : -1;
+    }
+    const punches = [];
+    const diagnostics = {};
+    for (const side of ["left", "right"]) {
+      const f = this.features(world, vis, side);
+      const arm = this.arms[side];
+      const fired = f ? arm.step(f.forward, f.angle, f.reach, fps) : arm.step(null, 0, 0, fps);
+      if (fired) punches.push(side);
+      diagnostics[side] = { ...(f || { forward: null, angle: 0, reach: 0, confidence: 0 }), extension: arm.extension };
+    }
+    return { punches, diagnostics };
+  }
+
+  /** Mão que não foi vista neste quadro (pessoa fora do quadro). */
+  missing(fps) {
+    for (const side of ["left", "right"]) this.arms[side].step(null, 0, 0, fps);
+  }
+}

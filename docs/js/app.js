@@ -3,6 +3,7 @@ import { DEFAULT_CONFIG, FighterTracker } from "./detector.js";
 import { HAND_PT, evaluate, parseCsv, perSecond, resultFromCsv, toCsv } from "./analytics.js";
 import { CHART_COLOR, eventLanes, groupedBars } from "./charts.js";
 import { drawFighter, drawHud } from "./overlay.js";
+import { initCamera } from "./camera.js";
 
 const $ = (s) => document.querySelector(s);
 const MAX_SECONDS = 180;
@@ -457,4 +458,8 @@ window.addEventListener("resize", () => {
   resizeTimer = setTimeout(() => state.mode && renderCharts(), 150);
 });
 
-if (new URLSearchParams(location.search).has("demo")) openDemo();
+initCamera();
+
+const params = new URLSearchParams(location.search);
+if (params.has("demo")) openDemo();
+if (params.has("camera")) $("#btn-camera").click();

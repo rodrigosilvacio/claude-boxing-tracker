@@ -39,6 +39,18 @@ export async function createPoseDetector(model = "lite") {
   };
 }
 
+/** Modo câmera: uma pessoa, tempo real, com pontos 3D (worldLandmarks). */
+export async function createCameraLandmarker(model = "lite") {
+  const fileset = await FilesetResolver.forVisionTasks(asset("vendor/mediapipe/wasm"));
+  return withFallback((delegate) => PoseLandmarker.createFromOptions(fileset, {
+    baseOptions: { modelAssetPath: asset(`models/pose_landmarker_${model}.task`), delegate },
+    runningMode: "VIDEO", numPoses: 1,
+    minPoseDetectionConfidence: 0.5, minPosePresenceConfidence: 0.5, minTrackingConfidence: 0.5,
+  }));
+}
+
+export { COCO_FROM_BLAZE };
+
 function poseFromLandmarks(landmarks, ox, oy, w, h, frameW, frameH) {
   const xy = COCO_FROM_BLAZE.map((i) => [ox + landmarks[i].x * w, oy + landmarks[i].y * h]);
   const conf = COCO_FROM_BLAZE.map((i) => landmarks[i].visibility ?? 1);

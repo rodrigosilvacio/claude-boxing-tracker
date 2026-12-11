@@ -94,6 +94,8 @@ A pasta [`docs/`](docs/) é uma versão **100% no navegador**, pronta para o Git
 
 **Publicar:** Settings → Pages → *Build and deployment* → *Deploy from a branch* → escolha a branch e a pasta **`/docs`** → Save. Em 1 a 2 minutos o site fica em `https://<usuario>.github.io/claude-boxing-tracker/`.
 
+**Modo câmera (treino de sombra):** botão *Abrir modo câmera*. A webcam mostra seu esqueleto ao vivo e conta socos de esquerda e direita, com som, socos por minuto, gráfico de ritmo e exportação da sessão em CSV. Funciona de frente para a câmera (o soco vai em direção à lente, medido pela profundidade 3D estimada pelo MediaPipe) ou de lado (perfil). A câmera exige HTTPS, que o GitHub Pages já fornece. As imagens não são gravadas nem enviadas. Atalho: `?camera` no fim do endereço abre direto o modo câmera.
+
 **Testar localmente:** `python -m http.server 8000 --directory docs` e abra `http://localhost:8000` (abrir o `index.html` direto do disco não funciona, porque módulos JS exigem HTTP).
 
 Como funciona a detecção no navegador: o detector multi-pessoa nativo do MediaPipe perde corpos com frequência (nos testes achou 1 de 4 pessoas). Por isso a versão web usa duas etapas: um detector de pessoas encontra cada corpo, e a pose é estimada num recorte quadrado de cada um. Biblioteca (`docs/vendor/mediapipe`, Apache-2.0) e modelos (`docs/models`) são servidos pelo próprio site, sem CDN externa.
@@ -115,7 +117,7 @@ boxing_tracker/
 scripts/make_demo.py         regenera outputs/demo (e docs/demo)
 docs/                        versão web estática para GitHub Pages
 outputs/demo/                demo sintética com gabarito (ground_truth.csv)
-tests/                       23 testes (detector, analytics, jobs, pipeline com YOLO falso, paridade Python x JS)
+tests/                       24 testes Python (inclui paridade Python x JS) + testes JS do modo câmera
 ```
 
 ## Laboratório de acurácia: como medir de verdade
