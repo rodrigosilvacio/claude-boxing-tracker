@@ -87,11 +87,19 @@ export class ArmStroke {
       this.armed = false;
       this.lastFire = this.frames;
       this.count += 1;
-    } else if (!this.armed && this.extension <= c.rearmExtension) {
+      this.peakExtension = this.extension;
+      return true;
+    }
+    if (this.armed) return false;
+    this.peakExtension = Math.max(this.peakExtension ?? 0, this.extension);
+    // rearmFraction (só no modo câmera): rearma quando o punho já voltou boa parte do caminho,
+    // para não perder o segundo jab de um jab duplo em que a mão não chega a parar na guarda.
+    const back = c.rearmFraction && this.extension <= c.rearmFraction * this.peakExtension && this.velocity < 0;
+    if (this.extension <= c.rearmExtension || back) {
       this.armed = true;
       this.baseline = this.level;
     }
-    return fired;
+    return false;
   }
 }
 
@@ -262,9 +270,15 @@ export function elbowAngle3d(s, e, w) {
 // bem menos do que avança, e o braço apontado para a lente nunca parece longo. Por isso o padrão
 // de frente não exige alcance nem ângulo de cotovelo, e usa limiares menores.
 // O ideal é calibrar por pessoa (calibrateHand), porque o tamanho do sinal varia com câmera e distância.
+// minKeypointConf baixo: no auge do soco o punho borra e o MediaPipe reduz a visibilidade,
+// mas a posição estimada continua boa. Perder o punho justamente no auge zerava a mão de trás.
 export const FRONT_CONFIG = Object.freeze({
   ...DEFAULT_CONFIG, minExtension: 0.18, minVelocity: 0.010, rearmExtension: 0.08, minElbowAngle: 0, minReach: 0,
+  minKeypointConf: 0.05, rearmFraction: 0.35,
 });
+
+// Janela em que dois disparos "competem": o soco de verdade é o da mão que mais avançou.
+const ARBITRATION_SECONDS = 0.15;
 
 export const SIDE_CONFIG = DEFAULT_CONFIG;
 
@@ -277,6 +291,8 @@ export class ShadowBoxCounter {
       right: new ArmStroke(handConfigs?.right || this.config),
     };
     this.facing = 1;
+    this.pending = null; // disparo aguardando a arbitragem entre as mãos
+    this.peak = { left: 0, right: 0 };
   }
 
   setHandConfig(side, config) {
@@ -292,14 +308,22 @@ export class ShadowBoxCounter {
     const c = this.config;
     const P = (k) => world[BLAZE[k]];
     const [sk, ek, wk] = BLAZE_ARMS[side];
-    if ([sk, ek, wk].some((k) => !((vis[BLAZE[k]] ?? 1) >= c.minKeypointConf))) return null;
+    const needed = this.mode === "front" ? [sk, wk, "ls", "rs"] : [sk, ek, wk];
+    if (needed.some((k) => !((vis[BLAZE[k]] ?? 1) >= c.minKeypointConf))) return null;
     const s = P(sk), e = P(ek), w = P(wk);
     // Escala corporal: tronco 3D, com piso pela largura dos ombros (quadril pode estar fora do quadro).
     const torso = len3(sub(mid(P("ls"), P("rs")), mid(P("lh"), P("rh"))));
     const shoulders = len3(sub(P("ls"), P("rs")));
     const scale = Math.max(torso, 1.2 * shoulders, 0.05);
     if ((w.y - s.y) / scale > c.maxWristDrop) return null; // mão caída: não é soco
-    const forward = this.mode === "front" ? (s.z - w.z) / scale : ((w.x - s.x) * this.facing) / scale;
+    // De frente, no direto o tronco gira: o ombro do soco avança junto com o punho e o outro recua.
+    // Medir só a partir do próprio ombro escondia o direto; medir só do meio dos ombros fazia a mão
+    // da guarda "avançar" quando o ombro dela voltava do giro (soco fantasma). A referência é o que
+    // estiver mais atrás entre o próprio ombro e o meio dos ombros: conta o giro de quem soca e
+    // ignora o rebote de quem está na guarda.
+    const forward = this.mode === "front"
+      ? (Math.max(s.z, mid(P("ls"), P("rs")).z) - w.z) / scale
+      : ((w.x - s.x) * this.facing) / scale;
     return { forward, angle: elbowAngle3d(s, e, w), reach: len3(sub(w, s)) / scale, confidence: vis[BLAZE[wk]] ?? 1 };
   }
 
@@ -309,21 +333,65 @@ export class ShadowBoxCounter {
       const dx = world[BLAZE.nose].x - m.x;
       if (Math.abs(dx) > 0.02) this.facing = dx > 0 ? 1 : -1;
     }
-    const punches = [];
+    const fired = [];
     const diagnostics = {};
     for (const side of ["left", "right"]) {
       const f = this.features(world, vis, side);
       const arm = this.arms[side];
-      const fired = f ? arm.step(f.forward, f.angle, f.reach, fps) : arm.step(null, 0, 0, fps);
-      if (fired) punches.push(side);
+      if (f ? arm.step(f.forward, f.angle, f.reach, fps) : arm.step(null, 0, 0, fps)) fired.push(side);
       diagnostics[side] = { ...(f || { forward: null, angle: 0, reach: 0, confidence: 0 }), extension: arm.extension };
     }
-    return { punches, diagnostics };
+    return { punches: this.arbitrate(fired, fps), diagnostics };
+  }
+
+  /** Força relativa do movimento de uma mão: extensão dividida pelo seu limiar de disparo. */
+  strength(side) {
+    const a = this.arms[side];
+    return a.extension / Math.max(1e-6, a.config.minExtension);
+  }
+
+  /**
+   * Um soco mexe o corpo todo, e a outra mão às vezes também cruza a linha. Cada disparo espera
+   * ~0,15 s; se nesse intervalo a outra mão avançou mais (em relação ao próprio limiar), o disparo
+   * é descartado. Só no modo de frente, onde esse vazamento acontece.
+   */
+  arbitrate(fired, fps) {
+    if (this.mode !== "front") return fired;
+    const out = [];
+    for (const side of ["left", "right"]) this.peak[side] = Math.max(this.peak[side], this.strength(side));
+    for (const side of fired) {
+      if (!this.pending) {
+        this.pending = { side, frames: 0 };
+        this.peak = { left: this.strength("left"), right: this.strength("right") };
+      } else if (this.pending.side !== side) {
+        // As duas mãos dispararam juntas: fica a mais forte.
+        const loser = this.peak[side] > this.peak[this.pending.side] ? this.pending.side : side;
+        this.cancel(loser);
+        if (loser === this.pending.side) this.pending.side = side;
+      }
+    }
+    if (this.pending && ++this.pending.frames >= Math.max(2, Math.round(fps * ARBITRATION_SECONDS))) {
+      const { side } = this.pending, other = side === "left" ? "right" : "left";
+      if (this.peak[other] > this.peak[side]) this.cancel(side);
+      else out.push(side);
+      this.pending = null;
+    }
+    return out;
+  }
+
+  /** Desfaz um disparo descartado e rearma a mão a partir da posição atual (senão ela "trava"). */
+  cancel(side) {
+    const a = this.arms[side];
+    a.count -= 1;
+    a.armed = true;
+    a.baseline = a.level;
+    a.extension = 0;
   }
 
   /** Mão que não foi vista neste quadro (pessoa fora do quadro). */
   missing(fps) {
     for (const side of ["left", "right"]) this.arms[side].step(null, 0, 0, fps);
+    return this.arbitrate([], fps);
   }
 }
 
@@ -337,7 +405,11 @@ const median = (a) => {
   return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
 };
 
-export function calibrateHand(guard, punches, fps, base = FRONT_CONFIG) {
+/**
+ * guard: sinal da mão com a guarda parada; punches: sinal da mão durante os socos dela;
+ * cross: sinal da mesma mão enquanto a OUTRA socava (vazamento do giro do tronco), opcional.
+ */
+export function calibrateHand(guard, punches, fps, base = FRONT_CONFIG, cross = []) {
   const g = guard.filter(Number.isFinite);
   if (g.length < fps * 0.8) return { ok: false, reason: "Não vi seu punho durante a guarda. Mostre as duas mãos para a câmera." };
   if (punches.filter(Number.isFinite).length < fps * 2) return { ok: false, reason: "Não vi seu punho durante os socos. Afaste-se um pouco da câmera." };
@@ -371,9 +443,15 @@ export function calibrateHand(guard, punches, fps, base = FRONT_CONFIG) {
   }
   const amplitude = median(real.map((p) => p.peak - guardLevel));
   const velocity = median(real.map((p) => p.vel));
-  const minExtension = Math.min(1, Math.max(0.5 * amplitude, 3 * noise, 0.06));
+  // Quanto esta mão "anda sozinha" quando a outra soca: a linha fica acima disso, se couber.
+  let lvl = null;
+  const crossSmooth = cross.filter(Number.isFinite).map((v) => (lvl = lvl === null ? v : base.smoothing * v + (1 - base.smoothing) * lvl));
+  const leak = crossSmooth.length
+    ? Math.max(0, [...crossSmooth].sort((a, b) => a - b)[Math.floor(0.95 * (crossSmooth.length - 1))] - guardLevel)
+    : 0;
+  const minExtension = Math.min(1, 0.8 * amplitude, Math.max(0.5 * amplitude, 3 * noise, 0.06, 1.2 * leak));
   return {
-    ok: true, punches: real.length, amplitude, noise,
+    ok: true, punches: real.length, amplitude, noise, leak,
     config: { ...base, minExtension, rearmExtension: 0.45 * minExtension,
       minVelocity: Math.min(0.05, Math.max(0.003, 0.35 * velocity)) },
   };

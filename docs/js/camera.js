@@ -1,8 +1,8 @@
 // Modo câmera: treino de sombra com contagem de socos ao vivo.
 // Tudo roda localmente: as imagens da câmera não são gravadas nem enviadas.
-import { FRONT_CONFIG, SIDE_CONFIG, SKELETON_EDGES, ShadowBoxCounter, calibrateHand } from "./detector.js?v=202612120015";
-import { toCsv } from "./analytics.js?v=202612120015";
-import { CHART_COLOR, groupedBars } from "./charts.js?v=202612120015";
+import { FRONT_CONFIG, SIDE_CONFIG, SKELETON_EDGES, ShadowBoxCounter, calibrateHand } from "./detector.js?v=202612120230";
+import { toCsv } from "./analytics.js?v=202612120230";
+import { CHART_COLOR, groupedBars } from "./charts.js?v=202612120230";
 
 const $ = (s) => document.querySelector(s);
 const HAND_COLOR = { left: "#26A69A", right: "#A77BFF" };
@@ -19,7 +19,8 @@ const cam = {
 
 const SIGNAL_SECONDS = 6;
 const MAX_DIAG_ROWS = 60000;
-const CAL_KEY = (mode) => `boxing-tracker-calibracao-${mode}`;
+// v2: o sinal de frente passou a usar o meio dos ombros; calibrações antigas não valem mais.
+const CAL_KEY = (mode) => `boxing-tracker-calibracao-v2-${mode}`;
 
 function loadCalibration(mode) {
   try {
@@ -147,13 +148,24 @@ function postureHint(lm) {
   if (!lm) return "Não estou te vendo. Fique de frente para a câmera, com tronco e braços no quadro.";
   const v = (i) => (lm[i].visibility ?? 1) >= 0.5;
   if (!v(11) || !v(12)) return "Mostre os dois ombros para a câmera.";
-  if (!v(15) || !v(16)) return "Não vejo as duas mãos. Afaste-se um pouco da câmera.";
+  // Pessoa "direita" aparece à direita da tela, porque a imagem é espelhada.
+  if (!v(15) && !v(16)) return "Não vejo as duas mãos. Afaste-se um pouco da câmera.";
+  if (!v(16)) return "Não vejo bem sua mão DIREITA. Fique mais de frente (sem esconder o braço de trás) e afaste-se um pouco.";
+  if (!v(15)) return "Não vejo bem sua mão ESQUERDA. Fique mais de frente e afaste-se um pouco.";
   const ys = [0, 11, 12, 15, 16].map((i) => lm[i].y);
   if (Math.min(...ys) < 0.02) return "Você está cortado no topo da imagem. Afaste-se ou abaixe a câmera.";
   return "";
 }
 
 const hot = { left: 0, right: 0 };
+
+function registerPunch(hand, confidence, now) {
+  cam.events.push({ time_seconds: Math.round(elapsed() * 100) / 100, hand,
+    confidence: confidence === null ? "" : Math.round(confidence * 100) / 100 });
+  hot[hand] = now + 250;
+  flash(hand);
+  beep(hand);
+}
 
 function onFrame() {
   if (!cam.running) return;
@@ -172,15 +184,9 @@ function onFrame() {
       const { punches, diagnostics } = cam.counter.update(world, vis, cam.fps);
       recordSignal(t, diagnostics, punches);
       if (cam.calib) punches.length = 0; // durante a calibração nada é contado
-      for (const hand of punches) {
-        cam.events.push({ time_seconds: Math.round(elapsed() * 100) / 100, hand,
-          confidence: Math.round(diagnostics[hand].confidence * 100) / 100 });
-        hot[hand] = now + 250;
-        flash(hand);
-        beep(hand);
-      }
+      for (const hand of punches) registerPunch(hand, diagnostics[hand].confidence, now);
     } else {
-      cam.counter.missing(cam.fps);
+      for (const hand of cam.counter.missing(cam.fps)) if (!cam.calib) registerPunch(hand, null, now);
       if (cam.calib) sampleCalibration(null, null, now);
       recordSignal(t, null, []);
     }
@@ -214,7 +220,7 @@ async function start() {
     $("#cam-status").textContent = "Carregando modelo de pose...";
     if (!cam.landmarker || cam.model !== $("#cam-model").value) {
       cam.landmarker?.close();
-      const { createCameraLandmarker } = await import("./pose.js?v=202612120015");
+      const { createCameraLandmarker } = await import("./pose.js?v=202612120230");
       cam.model = $("#cam-model").value;
       cam.landmarker = await createCameraLandmarker(cam.model);
     }
@@ -346,7 +352,7 @@ function startCalibration() {
     $("#cam-status").textContent = "Ligue a câmera antes de calibrar.";
     return;
   }
-  cam.calib = { index: -1, samples: { guard: { left: [], right: [] }, left: [], right: [] } };
+  cam.calib = { index: -1, samples: { guard: { left: [], right: [] }, left: [], right: [], cross: { left: [], right: [] } } };
   nextPhase(performance.now());
   $("#cam-calibrate").disabled = true;
 }
@@ -366,7 +372,11 @@ function sampleCalibration(world, vis, now) {
   const ph = CAL_PHASES[c.index];
   const forward = (side) => (world ? cam.counter.features(world, vis, side)?.forward ?? null : null);
   if (c.phase === "guard") for (const side of ["left", "right"]) c.samples.guard[side].push(forward(side));
-  if (c.phase === "left" || c.phase === "right") c.samples[c.phase].push(forward(c.phase));
+  if (c.phase === "left" || c.phase === "right") {
+    const other = c.phase === "left" ? "right" : "left";
+    c.samples[c.phase].push(forward(c.phase));
+    c.samples.cross[other].push(forward(other)); // a outra mão, que deveria ficar parada
+  }
   const remaining = Math.ceil((c.until - now) / 1000);
   const box = $("#cam-calib");
   box.hidden = false;
@@ -383,7 +393,7 @@ function finishCalibration() {
   const mode = cam.counter.mode;
   const base = mode === "front" ? FRONT_CONFIG : SIDE_CONFIG;
   const res = {};
-  for (const side of ["left", "right"]) res[side] = calibrateHand(samples.guard[side], samples[side], cam.fps, base);
+  for (const side of ["left", "right"]) res[side] = calibrateHand(samples.guard[side], samples[side], cam.fps, base, samples.cross[side]);
   const failed = ["left", "right"].filter((s) => !res[s].ok);
   if (failed.length) {
     const name = { left: "esquerda", right: "direita" };

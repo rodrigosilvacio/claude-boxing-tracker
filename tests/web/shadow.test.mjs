@@ -8,7 +8,7 @@ const lerp = (a, b, t) => a + (b - a) * t;
 const P = (x, y, z) => ({ x, y, z });
 
 // Pose 3D (metros, y para baixo, z menor = mais perto da câmera). ext[side] in [0,1].
-function pose(ext, { noise = 0, rand = Math.random, axis = "z", facing = 1, handDown = false, zScale = 1 } = {}) {
+function pose(ext, { noise = 0, rand = Math.random, axis = "z", facing = 1, handDown = false, zScale = 1, rotate = 0 } = {}) {
   const n = () => (rand() - 0.5) * 2 * noise;
   const w = Array.from({ length: 33 }, () => P(0, 0, 0));
   w[23] = P(0.1, 0, 0); w[24] = P(-0.1, 0, 0);
@@ -29,6 +29,13 @@ function pose(ext, { noise = 0, rand = Math.random, axis = "z", facing = 1, hand
     w[e] = P(...guardE.map((g, i) => zs(lerp(g, fullE[i], t), i) + n()));
     w[wr] = P(...guardW.map((g, i) => zs(lerp(g, fullW[i], t), i) + n()));
   }
+  // Giro do tronco: no direto o ombro direito avança e o esquerdo recua, levando o braço junto
+  // (e o contrário, mais fraco, no jab). A mão parada na guarda acompanha o seu ombro.
+  if (rotate) {
+    const d = rotate * zScale * ((ext.right || 0) - 0.4 * (ext.left || 0));
+    for (const k of [12, 14, 16]) w[k].z -= d;
+    for (const k of [11, 13, 15]) w[k].z += d;
+  }
   return w;
 }
 
@@ -45,11 +52,13 @@ function rng(seed = 42) {
 function run(schedule, opts = {}, seconds = 6, counterOpts = {}) {
   const rand = rng();
   const counter = new ShadowBoxCounter({ mode: opts.axis === "x" ? "side" : "front", ...counterOpts });
-  const vis = Array(33).fill(0.95);
   const events = [];
   for (let i = 0; i < seconds * FPS; i++) {
     const t = i / FPS, ext = { left: 0, right: 0 };
     for (const [at, side] of schedule) ext[side] = Math.max(ext[side], profile(t - at));
+    const vis = Array(33).fill(0.95);
+    // Punho borrado no auge do soco: o MediaPipe derruba a visibilidade.
+    if (opts.blur) for (const [side, k] of [["left", 15], ["right", 16]]) if (ext[side] > 0.5) vis[k] = 0.12;
     for (const side of counter.update(pose(ext, { ...opts, rand }), vis, FPS).punches) events.push([t, side]);
   }
   return { counter, events };
@@ -124,4 +133,28 @@ test("calibração recusa quando quase não há socos", () => {
   const r = calibrateHand(record([], opts, 3, "left"), record([[1, "left"]], opts, 6, "left"), FPS);
   assert.equal(r.ok, false);
   assert.match(r.reason, /Só reconheci 1/);
+});
+
+test("giro do tronco no direto não vira soco de esquerda (e a direita ainda conta)", () => {
+  for (const zScale of [1, 0.6, 0.45]) for (const rotate of [0.1, 0.2, 0.3]) for (const noise of [0.004, 0.01]) {
+    const { counter } = run(plan, { noise, rotate, zScale });
+    assert.deepEqual(counter.counts, { left: 4, right: 3 }, `zScale ${zScale} giro ${rotate} ruído ${noise}`);
+  }
+});
+
+test("só diretos de direita, com giro forte: nenhuma esquerda fantasma", () => {
+  const rights = [0.8, 1.8, 2.8, 3.8, 4.8].map((t) => [t, "right"]);
+  const { counter } = run(rights, { noise: 0.008, rotate: 0.3, zScale: 0.6 });
+  assert.deepEqual(counter.counts, { left: 0, right: 5 });
+});
+
+test("punho borrado (visibilidade baixa) no auge ainda conta", () => {
+  const { counter } = run(plan, { noise: 0.008, blur: true, zScale: 0.6 });
+  assert.deepEqual(counter.counts, { left: 4, right: 3 });
+});
+
+test("combinação 1-2 rápida conta as duas mãos", () => {
+  const combo = [[0.8, "left"], [1.05, "right"], [2.4, "left"], [2.65, "right"], [4.0, "left"], [4.25, "right"]];
+  const { counter } = run(combo, { noise: 0.008, rotate: 0.18, zScale: 0.6 });
+  assert.deepEqual(counter.counts, { left: 3, right: 3 });
 });

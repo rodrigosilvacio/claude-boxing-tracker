@@ -1,5 +1,5 @@
 // Desenho no canvas sobre o vídeo: esqueletos, etiquetas e placar.
-import { SKELETON_EDGES } from "./detector.js?v=202612120015";
+import { SKELETON_EDGES } from "./detector.js?v=202612120230";
 
 export const FIGHTER_COLOR = { 1: "#3D9BFF", 2: "#FFBE28" }; // vívidas sobre vídeo
 const PANEL = "rgba(10,17,30,0.86)";

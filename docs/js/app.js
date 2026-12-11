@@ -1,9 +1,9 @@
 // Controlador da página: demo, análise local, abas, laboratório e exportação.
-import { DEFAULT_CONFIG, FighterTracker } from "./detector.js?v=202612120015";
-import { HAND_PT, evaluate, parseCsv, perSecond, resultFromCsv, toCsv } from "./analytics.js?v=202612120015";
-import { CHART_COLOR, eventLanes, groupedBars } from "./charts.js?v=202612120015";
-import { drawFighter, drawHud } from "./overlay.js?v=202612120015";
-import { initCamera } from "./camera.js?v=202612120015";
+import { DEFAULT_CONFIG, FighterTracker } from "./detector.js?v=202612120230";
+import { HAND_PT, evaluate, parseCsv, perSecond, resultFromCsv, toCsv } from "./analytics.js?v=202612120230";
+import { CHART_COLOR, eventLanes, groupedBars } from "./charts.js?v=202612120230";
+import { drawFighter, drawHud } from "./overlay.js?v=202612120230";
+import { initCamera } from "./camera.js?v=202612120230";
 
 const $ = (s) => document.querySelector(s);
 const MAX_SECONDS = 180;
@@ -319,7 +319,7 @@ async function analyze() {
     if (video.duration > MAX_SECONDS) throw new Error(`O vídeo tem ${video.duration.toFixed(0)} s. O limite é ${MAX_SECONDS} s.`);
 
     setProgress(0, "Carregando modelo de pose (primeira vez pode levar alguns segundos)...");
-    const { createPoseDetector, analyzeVideo } = await import("./pose.js?v=202612120015");
+    const { createPoseDetector, analyzeVideo } = await import("./pose.js?v=202612120230");
     const landmarker = await createPoseDetector($("#opt-model").value);
 
     const tracker = new FighterTracker(config);

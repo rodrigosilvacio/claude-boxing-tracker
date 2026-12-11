@@ -3,7 +3,7 @@
 //   2) MediaPipe Pose Landmarker estima a pose em cada recorte (uma pessoa por vez).
 // O detector multi-pessoa nativo do MediaPipe perde muitos corpos; recortar resolve isso.
 // Biblioteca e modelos são servidos pelo próprio site (nada é enviado para fora).
-import { FilesetResolver, ObjectDetector, PoseLandmarker } from "../vendor/mediapipe/vision_bundle.mjs?v=202612120015";
+import { FilesetResolver, ObjectDetector, PoseLandmarker } from "../vendor/mediapipe/vision_bundle.mjs?v=202612120230";
 
 // MediaPipe (33 pontos BlazePose) -> COCO (17 pontos, usado pelo detector de golpes).
 const COCO_FROM_BLAZE = [0, 2, 5, 7, 8, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28];
