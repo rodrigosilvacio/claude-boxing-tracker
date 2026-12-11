@@ -1,0 +1,142 @@
+# 🥊 Boxing Tracker
+
+**Rastreamento de pose de dois lutadores, contagem experimental de tentativas de golpe por mão e dashboard de análise com laboratório de acurácia.**
+
+Pipeline: **YOLO11 Pose** (keypoints) → **ByteTrack** (IDs dos lutadores) → **heurística de extensão do braço** (golpes) → **MP4 anotado + CSVs** → **dashboard Streamlit**.
+
+> Inspirado no projeto [BoxingTracker-AI](https://github.com/srabon-d-costa/BoxingTracker-AI), de Srabon D Costa. Esta é uma **reimplementação independente**, em PT-BR: o repositório original não publica licença, então nenhum código, vídeo ou imagem dele foi copiado. Ideia, arquitetura e funcionalidades foram estudadas e reconstruídas aqui.
+
+---
+
+## Resumo executivo
+
+| Pergunta | Resposta |
+| :-- | :-- |
+| O que faz? | Recebe um vídeo de luta, identifica dois lutadores e estima quantas **tentativas** de golpe cada um soltou, por mão, e quando. |
+| Para quem? | Treinadores, atletas e analistas que querem medir volume de golpes e ritmo de luta sem anotar tudo à mão. |
+| O que entrega? | Vídeo anotado com placar, CSV de eventos, gráficos por segundo e comparação esquerda x direita. |
+| O que **não** faz? | Não detecta golpe conectado, não pontua luta, não classifica jab/direto/gancho/uppercut. |
+| Nível de confiança | Heurística sobre pose pré-treinada. **Sem acurácia validada em lutas reais** até você rotular clipes no laboratório. |
+
+## Como rodar
+
+Requisitos: Python 3.11+ e internet na primeira execução (download dos pesos do YOLO, ~6 MB).
+
+```bash
+git clone https://github.com/rodrigosilvacio/claude-boxing-tracker.git
+cd claude-boxing-tracker
+python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+streamlit run app.py
+```
+
+O dashboard abre com uma **demo sintética** já processada, sem precisar rodar o modelo.
+
+### Analisar um vídeo pela linha de comando
+
+```bash
+python -m boxing_tracker.pipeline --source videos/luta.mp4 --output-dir outputs/local --show
+```
+
+Parâmetros principais:
+
+| Parâmetro | Padrão | Efeito |
+| :-- | :-- | :-- |
+| `--imgsz` | 960 | Resolução da inferência de pose. 640 é mais rápido; 1280 ajuda com lutadores pequenos. |
+| `--min-extension` | 0.34 | Avanço mínimo do punho além da guarda, em comprimentos de tronco. Menor conta mais (e erra mais). |
+| `--model` | `yolo11n-pose.pt` | Troque por `yolo11s-pose.pt` ou `yolo11m-pose.pt` para mais precisão de pose (mais lento). |
+
+Saídas em `--output-dir`:
+
+```text
+annotated.mp4   vídeo com esqueletos, IDs e placar
+events.csv      time_seconds, boxer, tracker_id, hand
+debug.csv       diagnóstico por quadro e por mão (avanço, extensão, velocidade, ângulo, confiança)
+summary.csv     boxer, tracker_id, left, right, total
+```
+
+### Analisar pelo dashboard
+
+Aba **Analisar vídeo** → envie um MP4 (até 150 MB e 60 s) → escolha resolução e limiar → **Analisar luta**. O resultado fica salvo em `runs/` e aparece na barra lateral.
+
+Dica: clipes de 5 a 15 s, câmera estável, exatamente dois lutadores visíveis. Cortes de câmera, clinch e oclusão forte atrapalham o rastreamento.
+
+## Como funciona
+
+```mermaid
+flowchart LR
+    A[Vídeo MP4] --> B[YOLO11 Pose<br/>17 keypoints]
+    B --> C[ByteTrack<br/>IDs por pessoa]
+    C --> D[Registro de lutadores<br/>2 maiores corpos, recupera troca de ID]
+    D --> E[Features do braço<br/>avanço do punho, ângulo do cotovelo, alcance]
+    E --> F[Máquina de estados por mão<br/>guarda → extensão → recolhe]
+    F --> G[MP4 anotado + CSVs]
+    G --> H[Dashboard Streamlit]
+```
+
+1. **Pose:** o YOLO11 Pose devolve 17 pontos do corpo (padrão COCO) por pessoa.
+2. **Rastreamento:** o ByteTrack mantém um ID por pessoa entre quadros. No início, os dois maiores corpos viram Lutador 1 (esquerda) e Lutador 2 (direita).
+3. **Recuperação de ID:** se um lutador some por alguns quadros e surge um ID novo, adotamos o ID mais próximo da última posição dele. A direção do oponente é recalculada a cada quadro, então trocar de lado no ringue não inverte a contagem.
+4. **Features:** para cada braço, medimos o quanto o punho está à frente do ombro (na direção do oponente), normalizado pelo tamanho do tronco, além do ângulo do cotovelo e do alcance.
+5. **Contagem:** uma média móvel suaviza o sinal; uma "linha de guarda" adaptativa acompanha a posição de descanso. Um golpe é registrado quando o punho passa do limiar com velocidade mínima e braço estendido. O braço só rearma depois de recolher visivelmente, o que evita contar uma extensão duas vezes.
+
+## Estrutura do projeto
+
+```text
+app.py                       dashboard Streamlit (PT-BR)
+boxing_tracker/
+  detector.py                heurística de golpe (sem dependência de YOLO/OpenCV)
+  pipeline.py                YOLO + ByteTrack + registro de lutadores + CLI
+  overlay.py                 esqueletos, etiquetas e placar no vídeo
+  analytics.py               leitura de resultados, série por segundo, precisão/recall/F1
+  jobs.py                    validação de upload, pasta por execução, subprocesso com timeout
+  media.py                   conversão H.264 para o navegador
+  synthetic.py               gerador de lutas sintéticas (demo e testes)
+scripts/make_demo.py         regenera outputs/demo
+outputs/demo/                demo sintética com gabarito (ground_truth.csv)
+tests/                       22 testes (detector, analytics, jobs, pipeline com YOLO falso)
+```
+
+## Laboratório de acurácia: como medir de verdade
+
+Sem gabarito, qualquer número de "acurácia" é chute. O fluxo é:
+
+1. Assista ao clipe original e rotule **todos** os golpes reais, inclusive os que o modelo perdeu.
+2. Monte um CSV `time_seconds,boxer,hand` (aceita `left/right` ou `esquerda/direita`).
+3. Envie no laboratório e confirme que o clipe inteiro foi rotulado.
+4. O app pareia detecção e rótulo 1 para 1 (mesmo lutador, mesma mão, tolerância padrão de 0,24 s) e calcula **precisão, recall e F1**, listando golpes perdidos e detecções extras.
+
+A demo sintética já traz o gabarito para você ver o fluxo funcionando. Ela tem 100% porque é sintética: **não use esse número como referência para lutas reais.**
+
+## Testes
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+Cobrem geometria, contagem em lutas sintéticas, perda temporária de keypoint, braço dobrado, recuperação de ID, troca de lado, pareamento do gabarito, validação de upload (inclusive nome de arquivo malicioso) e o pipeline de ponta a ponta com um YOLO falso. Testes verdes **não** provam acurácia em vídeo real.
+
+## Deploy (Streamlit Community Cloud)
+
+1. Em [share.streamlit.io](https://share.streamlit.io), crie um app apontando para este repositório, arquivo `app.py`, Python 3.11.
+2. Em **Secrets**, defina `BOXING_TRACKER_PUBLIC = "1"`. Isso isola os uploads por sessão do navegador.
+3. `packages.txt` instala as bibliotecas de sistema do OpenCV; `requirements.txt` usa PyTorch CPU.
+
+A inferência em CPU gratuita é lenta: use clipes curtos e resolução 640.
+
+## Privacidade, LGPD e uso de imagem
+
+- Vídeos de luta são **dados pessoais** (imagem de pessoas identificáveis). Só processe vídeos com autorização dos atletas.
+- No modo local, os uploads ficam em `runs/` na sua máquina (ignorado pelo Git). Apague quando não precisar mais.
+- No modo público, os uploads ficam no servidor enquanto a instância estiver ativa e são separados por sessão, o que **não** é garantia de segurança. Não envie vídeos sensíveis para a versão hospedada.
+- O app não envia vídeos para serviços externos: a inferência roda onde o app está hospedado.
+
+## Limitações e próximos passos
+
+| Limitação | Próximo passo sugerido |
+| :-- | :-- |
+| Conta tentativas, não golpes conectados | Detectar contato luva/cabeça-tronco com distância entre keypoints do oponente |
+| Sem tipo de golpe | Classificador leve (jab, direto, gancho, uppercut) sobre a trajetória do punho |
+| Heurística sem validação real | Rotular 10 a 20 clipes no laboratório e calibrar `--min-extension` por precisão/recall |
+| Pose 2D sofre com oclusão e cordas | Testar `yolo11m-pose`, múltiplas câmeras ou suavização temporal dos keypoints |
+| Só arquivo, não ao vivo | Modo webcam/RTSP com o mesmo detector |

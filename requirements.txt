@@ -1,0 +1,13 @@
+# Inferência em CPU (Streamlit Community Cloud / máquinas sem GPU).
+# Com GPU NVIDIA, remova as 3 primeiras linhas e instale o torch adequado em pytorch.org.
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch; sys_platform == "linux"
+torchvision; sys_platform == "linux"
+ultralytics>=8.3,<9
+opencv-python-headless>=4.8,<5
+numpy>=1.26,<3
+pandas>=2.0,<3
+plotly>=5.18,<7
+streamlit>=1.40,<2
+Pillow>=10
+imageio-ffmpeg>=0.5

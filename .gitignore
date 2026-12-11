@@ -1,0 +1,14 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+.streamlit/secrets.toml
+*.pt
+runs/
+videos/*
+!videos/.gitkeep
+outputs/*
+!outputs/demo/
+outputs/demo/annotated.mp4
+.DS_Store
