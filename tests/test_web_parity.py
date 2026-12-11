@@ -58,3 +58,19 @@ class WebCameraModeTests(unittest.TestCase):
         out = subprocess.run(["node", "--test", str(ROOT / "tests/web/shadow.test.mjs")],
                              capture_output=True, text=True)
         self.assertEqual(out.returncode, 0, out.stdout[-3000:] + out.stderr[-2000:])
+
+
+class WebCacheVersionTests(unittest.TestCase):
+    def test_all_local_imports_share_one_version(self):
+        """Evita misturar HTML novo com JS antigo do cache (bug real em produção)."""
+        import re
+        docs = ROOT / "docs"
+        refs = []
+        for path in [docs / "index.html", *(docs / "js").glob("*.js")]:
+            text = path.read_text(encoding="utf-8")
+            refs += [(path.name, m) for m in re.findall(
+                r"""["']((?:\./|\.\./|js/|css/)[\w/.-]+?\.(?:js|mjs|css)(?:\?v=[\w.-]+)?)["']""", text)]
+        self.assertTrue(refs)
+        missing = [r for r in refs if "?v=" not in r[1]]
+        self.assertEqual(missing, [], "rode: python scripts/bump_web_version.py")
+        self.assertEqual(len({r[1].split("?v=")[1] for r in refs}), 1, "versões diferentes entre arquivos")

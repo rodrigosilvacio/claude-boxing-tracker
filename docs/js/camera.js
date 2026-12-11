@@ -1,8 +1,8 @@
 // Modo câmera: treino de sombra com contagem de socos ao vivo.
 // Tudo roda localmente: as imagens da câmera não são gravadas nem enviadas.
-import { DEFAULT_CONFIG, SKELETON_EDGES, ShadowBoxCounter } from "./detector.js";
-import { toCsv } from "./analytics.js";
-import { CHART_COLOR, groupedBars } from "./charts.js";
+import { DEFAULT_CONFIG, SKELETON_EDGES, ShadowBoxCounter } from "./detector.js?v=202612112345";
+import { toCsv } from "./analytics.js?v=202612112345";
+import { CHART_COLOR, groupedBars } from "./charts.js?v=202612112345";
 
 const $ = (s) => document.querySelector(s);
 const HAND_COLOR = { left: "#26A69A", right: "#A77BFF" };
@@ -175,7 +175,7 @@ async function start() {
     $("#cam-status").textContent = "Carregando modelo de pose...";
     if (!cam.landmarker || cam.model !== $("#cam-model").value) {
       cam.landmarker?.close();
-      const { createCameraLandmarker } = await import("./pose.js");
+      const { createCameraLandmarker } = await import("./pose.js?v=202612112345");
       cam.model = $("#cam-model").value;
       cam.landmarker = await createCameraLandmarker(cam.model);
     }

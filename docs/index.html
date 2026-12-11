@@ -6,10 +6,22 @@
   <title>Boxing Tracker | Análise de luta no navegador</title>
   <meta name="description" content="Rastreamento de pose de dois lutadores e contagem experimental de tentativas de golpe, 100% no navegador.">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🥊</text></svg>">
-  <link rel="stylesheet" href="css/app.css">
+  <meta name="build" content="202612112345">
+  <link rel="stylesheet" href="css/app.css?v=202612112345">
+  <script>
+    // Se algum módulo falhar ao carregar, mostra o erro em vez de deixar os botões mudos.
+    window.addEventListener("error", function (e) {
+      var el = document.getElementById("boot-error");
+      if (!el) return;
+      el.hidden = false;
+      el.textContent = "Erro ao carregar o app: " + (e.message || (e.target && e.target.src) || "desconhecido") +
+        ". Recarregue a página com Cmd+Shift+R (Mac) ou Ctrl+Shift+R (Windows).";
+    }, true);
+  </script>
 </head>
 <body>
 <main class="wrap">
+  <div id="boot-error" class="status error" role="alert" hidden></div>
   <header class="hero">
     <div class="tag">VISÃO COMPUTACIONAL · ANALYTICS DE BOXE</div>
     <h1>BOXING <span>TRACKER</span></h1>
@@ -217,9 +229,9 @@
   <footer>
     BOXING TRACKER · VISÃO COMPUTACIONAL EXPERIMENTAL · ESTIMATIVAS DE TENTATIVAS DE GOLPE<br>
     Pose: <a href="https://ai.google.dev/edge/mediapipe/solutions/vision/pose_landmarker" rel="noopener">MediaPipe Pose Landmarker</a> (Apache-2.0) ·
-    Inspirado em <a href="https://github.com/srabon-d-costa/BoxingTracker-AI" rel="noopener">BoxingTracker-AI</a>
+    Inspirado em <a href="https://github.com/srabon-d-costa/BoxingTracker-AI" rel="noopener">BoxingTracker-AI</a> · <span id="build"></span>
   </footer>
 </main>
-<script type="module" src="js/app.js"></script>
+<script type="module" src="js/app.js?v=202612112345"></script>
 </body>
 </html>
