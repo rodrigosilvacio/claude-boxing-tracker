@@ -258,12 +258,29 @@ export function elbowAngle3d(s, e, w) {
  * mode "front": socos em direção à câmera (usa profundidade z).
  * mode "side": pessoa de perfil; socos na horizontal, direção detectada pelo nariz.
  */
+// De frente, a profundidade estimada por uma única câmera é "achatada": o soco parece avançar
+// bem menos do que avança, e o braço apontado para a lente nunca parece longo. Por isso o padrão
+// de frente não exige alcance nem ângulo de cotovelo, e usa limiares menores.
+// O ideal é calibrar por pessoa (calibrateHand), porque o tamanho do sinal varia com câmera e distância.
+export const FRONT_CONFIG = Object.freeze({
+  ...DEFAULT_CONFIG, minExtension: 0.18, minVelocity: 0.010, rearmExtension: 0.08, minElbowAngle: 0, minReach: 0,
+});
+
+export const SIDE_CONFIG = DEFAULT_CONFIG;
+
 export class ShadowBoxCounter {
-  constructor({ mode = "front", config = DEFAULT_CONFIG } = {}) {
+  constructor({ mode = "front", config = null, handConfigs = null } = {}) {
     this.mode = mode;
-    this.config = config;
-    this.arms = { left: new ArmStroke(config), right: new ArmStroke(config) };
+    this.config = config || (mode === "front" ? FRONT_CONFIG : SIDE_CONFIG);
+    this.arms = {
+      left: new ArmStroke(handConfigs?.left || this.config),
+      right: new ArmStroke(handConfigs?.right || this.config),
+    };
     this.facing = 1;
+  }
+
+  setHandConfig(side, config) {
+    this.arms[side].config = config;
   }
 
   get counts() {
@@ -308,4 +325,56 @@ export class ShadowBoxCounter {
   missing(fps) {
     for (const side of ["left", "right"]) this.arms[side].step(null, 0, 0, fps);
   }
+}
+
+// ---------------------------------------------------------------------------
+// Calibração por pessoa: a partir de amostras do sinal "forward" (guarda parada + socos de uma mão),
+// mede o tamanho típico do soco e o ruído da guarda e devolve uma configuração sob medida.
+
+const median = (a) => {
+  const s = [...a].sort((x, y) => x - y);
+  const m = s.length >> 1;
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+};
+
+export function calibrateHand(guard, punches, fps, base = FRONT_CONFIG) {
+  const g = guard.filter(Number.isFinite);
+  if (g.length < fps * 0.8) return { ok: false, reason: "Não vi seu punho durante a guarda. Mostre as duas mãos para a câmera." };
+  if (punches.filter(Number.isFinite).length < fps * 2) return { ok: false, reason: "Não vi seu punho durante os socos. Afaste-se um pouco da câmera." };
+  const guardLevel = median(g);
+  const noise = Math.max(0.01, 1.4826 * median(g.map((v) => Math.abs(v - guardLevel))));
+  // Mesma suavização do detector, para medir o sinal que ele realmente enxerga.
+  let level = null;
+  const smooth = punches.map((v) => {
+    if (!Number.isFinite(v)) return null;
+    level = level === null ? v : base.smoothing * v + (1 - base.smoothing) * level;
+    return level;
+  });
+  const enter = guardLevel + Math.max(4 * noise, 0.05);
+  const peaks = [];
+  let cur = null, prev = null;
+  for (const v of smooth) {
+    if (v !== null && v > enter) {
+      cur ??= { peak: -Infinity, vel: 0 };
+      cur.peak = Math.max(cur.peak, v);
+      if (prev !== null) cur.vel = Math.max(cur.vel, v - prev);
+    } else if (cur && (v === null || v < enter - noise)) {
+      peaks.push(cur);
+      cur = null;
+    }
+    prev = v;
+  }
+  if (cur) peaks.push(cur);
+  const real = peaks.filter((p) => p.vel > 0);
+  if (real.length < 3) {
+    return { ok: false, reason: `Só reconheci ${real.length} soco(s). Solte socos completos, voltando à guarda entre eles.` };
+  }
+  const amplitude = median(real.map((p) => p.peak - guardLevel));
+  const velocity = median(real.map((p) => p.vel));
+  const minExtension = Math.min(1, Math.max(0.5 * amplitude, 3 * noise, 0.06));
+  return {
+    ok: true, punches: real.length, amplitude, noise,
+    config: { ...base, minExtension, rearmExtension: 0.45 * minExtension,
+      minVelocity: Math.min(0.05, Math.max(0.003, 0.35 * velocity)) },
+  };
 }

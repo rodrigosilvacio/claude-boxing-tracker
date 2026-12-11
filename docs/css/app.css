@@ -112,3 +112,8 @@ footer a { color: #7d95b5; }
 .cam-meta div { border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; display: flex; flex-direction: column; }
 .cam-meta b { font-size: 1.6rem; font-variant-numeric: tabular-nums; }
 @media (max-width: 900px) { .cam-grid { grid-template-columns: 1fr; } }
+.cam-calib { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+  background: #070c16b3; text-align: center; font-size: clamp(1.2rem, 3vw, 2rem); font-weight: 800; padding: 20px; }
+.cam-calib b { font-size: clamp(3rem, 9vw, 6rem); color: #74c2ff; }
+.cam-signal { display: block; width: 100%; height: 150px; background: #0c1524; border: 1px solid var(--line); border-radius: 10px; }
+.linklike { background: none; border: 0; color: #74c2ff; text-decoration: underline; cursor: pointer; font: inherit; padding: 0; }

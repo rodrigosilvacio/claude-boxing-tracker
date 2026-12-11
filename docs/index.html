@@ -6,8 +6,8 @@
   <title>Boxing Tracker | Análise de luta no navegador</title>
   <meta name="description" content="Rastreamento de pose de dois lutadores e contagem experimental de tentativas de golpe, 100% no navegador.">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🥊</text></svg>">
-  <meta name="build" content="202612112345">
-  <link rel="stylesheet" href="css/app.css?v=202612112345">
+  <meta name="build" content="202612120015">
+  <link rel="stylesheet" href="css/app.css?v=202612120015">
   <script>
     // Se algum módulo falhar ao carregar, mostra o erro em vez de deixar os botões mudos.
     window.addEventListener("error", function (e) {
@@ -80,11 +80,13 @@
       <div class="row">
         <button id="cam-start" class="btn primary">Ligar câmera</button>
         <button id="cam-stop" class="btn" hidden>Desligar</button>
+        <button id="cam-calibrate" class="btn">🎯 Calibrar</button>
         <button id="cam-reset" class="btn">Zerar contagem</button>
         <button id="cam-export" class="btn">Baixar sessão (CSV)</button>
       </div>
     </div>
     <p id="cam-status" class="muted" role="status">Câmera desligada.</p>
+    <p class="small"><span id="cam-cal-info" class="muted"></span> <button id="cam-cal-clear" class="linklike">apagar calibração</button></p>
     <div class="cam-grid">
       <div>
         <div class="cam-view">
@@ -92,7 +94,11 @@
           <canvas id="cam-overlay"></canvas>
           <div id="cam-last" class="cam-last" aria-live="polite"></div>
           <div id="cam-hint" class="cam-hint" hidden></div>
+          <div id="cam-calib" class="cam-calib" hidden></div>
         </div>
+        <h3>Sinal dos punhos (últimos 6 s)</h3>
+        <div class="legend"><i class="sw sl"></i>Esquerda <i class="sw sr"></i>Direita <span class="muted">· cada soco deve cruzar a linha tracejada da sua mão</span></div>
+        <canvas id="cam-signal" class="cam-signal" aria-label="Gráfico ao vivo do avanço de cada punho"></canvas>
         <div class="opts">
           <label>Posição
             <select id="cam-mode">
@@ -106,12 +112,14 @@
               <option value="full">Completo (mais preciso)</option>
             </select>
           </label>
-          <label>Sensibilidade (avanço mínimo): <b id="cam-sens-val">0.34</b>
-            <input id="cam-sens" type="range" min="0.20" max="0.60" step="0.02" value="0.34">
+          <label>Ajuste fino da linha de disparo: <b id="cam-sens-val">1.0×</b>
+            <input id="cam-sens" type="range" min="0.5" max="1.6" step="0.1" value="1">
+            <span class="muted small">menor = mais sensível · maior = mais exigente</span>
           </label>
           <label class="check"><input type="checkbox" id="cam-sound" checked> Som a cada soco</label>
         </div>
-        <p class="muted small">Dicas: fique a 1,5 a 2,5 m, com tronco e as duas mãos visíveis e boa iluminação. "Esquerda" e "Direita" são as suas mãos (a imagem aparece espelhada, como num espelho). Se contar socos demais, aumente o avanço mínimo; se perder socos, diminua.</p>
+        <p class="muted small"><b>Comece calibrando</b> (20 s): o app aprende o tamanho dos seus socos com sua câmera e distância. Fique a 1,5 a 2,5 m, com tronco e as duas mãos visíveis e boa iluminação. "Esquerda" e "Direita" são as suas mãos (a imagem aparece espelhada). Se ainda perder socos, baixe o ajuste fino; se contar demais, aumente.</p>
+        <div class="row"><button id="cam-diag" class="btn small">Baixar diagnóstico (CSV)</button><span class="muted small">Dados numéricos dos punhos quadro a quadro, sem imagens, para ajustar o detector.</span></div>
       </div>
       <div>
         <div class="cam-counters">
@@ -232,6 +240,6 @@
     Inspirado em <a href="https://github.com/srabon-d-costa/BoxingTracker-AI" rel="noopener">BoxingTracker-AI</a> · <span id="build"></span>
   </footer>
 </main>
-<script type="module" src="js/app.js?v=202612112345"></script>
+<script type="module" src="js/app.js?v=202612120015"></script>
 </body>
 </html>

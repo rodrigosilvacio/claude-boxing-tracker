@@ -96,6 +96,8 @@ A pasta [`docs/`](docs/) é uma versão **100% no navegador**, pronta para o Git
 
 **Modo câmera (treino de sombra):** botão *Abrir modo câmera*. A webcam mostra seu esqueleto ao vivo e conta socos de esquerda e direita, com som, socos por minuto, gráfico de ritmo e exportação da sessão em CSV. Funciona de frente para a câmera (o soco vai em direção à lente, medido pela profundidade 3D estimada pelo MediaPipe) ou de lado (perfil). A câmera exige HTTPS, que o GitHub Pages já fornece. As imagens não são gravadas nem enviadas. Atalho: `?camera` no fim do endereço abre direto o modo câmera.
 
+**Calibração (recomendado):** com uma única câmera a profundidade estimada fica achatada e varia com distância, lente e iluminação, então o limiar padrão pode perder socos. O botão *Calibrar* leva 20 s: 3 s de guarda parada, 5 socos de esquerda e 5 de direita. O app aprende a amplitude e a velocidade dos seus socos e define um limiar por mão, salvo apenas no seu navegador (localStorage). O gráfico *Sinal dos punhos* mostra cada mão e a linha tracejada que o soco precisa cruzar; o *Ajuste fino* (0,5× a 1,6×) desloca essa linha. *Baixar diagnóstico (CSV)* exporta só números quadro a quadro (extensão, velocidade, limiar, visibilidade), sem imagens, para ajustar o detector.
+
 **Ao alterar arquivos em `docs/`:** rode `python scripts/bump_web_version.py` antes do commit. Ele coloca um número de versão em todos os imports, para o navegador não misturar HTML novo com JavaScript antigo em cache (um teste automático falha se você esquecer).
 
 **Testar localmente:** `python -m http.server 8000 --directory docs` e abra `http://localhost:8000` (abrir o `index.html` direto do disco não funciona, porque módulos JS exigem HTTP).
